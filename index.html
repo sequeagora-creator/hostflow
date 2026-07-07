@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HostFlow - Gestão de Hospedagens</title>
+
+<!--
+  =============================================================================
+  HOSTFLOW - Gestão de Hospedagens
+  =============================================================================
+  Arquivo único (HTML + CSS + JS), mesmo padrão do MecanicaPro:
+    - Sem build/framework, pronto para GitHub Pages.
+    - Backend: Firebase Firestore (tempo real).
+    - Autenticação simples: usuário master fixo + usuários extras no Firestore.
+
+  COMO CONFIGURAR:
+    1. Crie um projeto em https://console.firebase.google.com
+    2. Ative o Firestore Database (modo produção) e Authentication não é
+       necessário para este modelo simples (login é validado por documento
+       na coleção "users", igual ao MecanicaPro).
+    3. Copie as credenciais do projeto e cole em FIREBASE_CONFIG abaixo.
+    4. Ajuste MASTER_USER / MASTER_PASS se quiser outro usuário administrador
+       fixo (funciona mesmo sem Firestore, como "chave mestra").
+    5. Regras sugeridas do Firestore (ajuste conforme necessidade de segurança):
+         rules_version = '2';
+         service cloud.firestore {
+           match /databases/{database}/documents {
+             match /{document=**} { allow read, write: if true; }
+           }
+         }
+       (Para produção real, restrinja usando Firebase Authentication.)
+  =============================================================================
+-->
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+
+<style>
+  :root{
+    --bg:#0B0D12; --surface:#14161C; --surface-muted:#1B1E26; --surface-2:#20232C;
+    --border:#262A34; --border-strong:#333844;
+    --text:#F5F6F8; --text-muted:#9AA1AC; --text-faint:#6B7280;
+    --accent:#6E93F0; --accent-soft:#1B2A4D; --accent-text:#AFC3F7;
+    --green-fg:#7BE3A0; --green-bg:#123B24;
+    --yellow-fg:#F0D57A; --yellow-bg:#3A2F0A;
+    --orange-fg:#F5B27A; --orange-bg:#402508;
+    --red-fg:#F5989A; --red-bg:#3D1414;
+    --gray-fg:#B7BCC6; --gray-bg:#24272E;
+    --radius:12px; --radius-sm:9px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;
+    background:var(--bg); color:var(--text); min-height:100vh;
+  }
+  button{font-family:inherit; cursor:pointer;}
+  input, select, textarea{font-family:inherit;}
+  ::placeholder{color:var(--text-faint);}
+
+  /* ---------- Login ---------- */
+  #loginScreen{
+    min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px;
+  }
+  .login-card{
+    width:100%; max-width:360px; background:var(--surface); border:1px solid var(--border);
+    border-radius:16px; padding:32px 28px;
+  }
+  .login-logo{
+    width:44px; height:44px; border-radius:11px; background:var(--accent);
+    display:flex; align-items:center; justify-content:center; margin-bottom:18px;
+    font-weight:700; font-size:18px; color:#fff;
+  }
+  .login-card h1{font-size:19px; font-weight:700; margin-bottom:4px;}
+  .login-card p{font-size:13px; color:var(--text-muted); margin-bottom:22px;}
+  .field{display:flex; flex-direction:column; gap:6px; margin-bottom:14px;}
+  .field label{font-size:12.5px; font-weight:600; color:var(--text-muted);}
+  .field input, .field select, .field textarea{
+    height:38px; border-radius:var(--radius-sm); border:1px solid var(--border);
+    background:var(--surface-2); color:var(--text); padding:0 12px; font-size:13.5px; outline:none;
+    width:100%; transition:border-color .15s ease;
+  }
+  .field textarea{height:74px; padding:10px 12px; resize:vertical;}
+  .field input:focus, .field select:focus, .field textarea:focus{border-color:var(--accent);}
+  .field .error{font-size:11.5px; color:var(--red-fg);}
+  .field input.has-error, .field select.has-error{border-color:#C0392B;}
+  #loginError{font-size:12.5px; color:var(--red-fg); margin-bottom:10px; display:none;}
+
+  .btn{
+    height:36px; padding:0 18px; border-radius:var(--radius-sm); border:none;
+    font-size:13.5px; font-weight:600; transition:opacity .15s ease, background .15s ease;
+  }
+  .btn-primary{background:var(--accent); color:#fff;}
+  .btn-primary:hover{opacity:.9;}
+  .btn-secondary{background:transparent; border:1px solid var(--border); color:var(--text);}
+  .btn-secondary:hover{background:var(--surface-muted);}
+  .btn-danger{background:#C0392B; color:#fff;}
+  .btn-danger:hover{opacity:.9;}
+  .btn-block{width:100%;}
+
+  /* ---------- Layout ---------- */
+  #app{display:none; min-height:100vh;}
+  #app.active{display:flex;}
+  .sidebar{
+    width:220px; flex-shrink:0; background:var(--surface); border-right:1px solid var(--border);
+    padding:20px 14px; display:flex; flex-direction:column; gap:4px;
+  }
+  .sidebar-brand{display:flex; align-items:center; gap:9px; padding:6px 8px 18px;}
+  .sidebar-brand .mark{
+    width:26px; height:26px; border-radius:7px; background:var(--accent);
+    display:flex; align-items:center; justify-content:center; color:#fff; font-size:13px; font-weight:700;
+  }
+  .sidebar-brand span{font-weight:700; font-size:15px; letter-spacing:-.01em;}
+  .nav-item{
+    display:flex; align-items:center; gap:10px; padding:9px 12px; border-radius:9px;
+    border:none; background:transparent; color:var(--text-muted); font-size:13.5px; font-weight:500;
+    text-align:left; width:100%; transition:background .15s ease;
+  }
+  .nav-item:hover{background:var(--surface-muted);}
+  .nav-item.active{background:var(--accent-soft); color:var(--accent-text); font-weight:700;}
+  .sidebar-foot{margin-top:auto; font-size:11px; color:var(--text-faint); padding:10px 8px;}
+  .sidebar-user{
+    display:flex; align-items:center; justify-content:space-between; padding:8px; margin-top:6px;
+    border-top:1px solid var(--border); padding-top:14px; font-size:12px; color:var(--text-muted);
+  }
+  .sidebar-user button{background:none; border:none; color:var(--text-faint); font-size:11.5px; text-decoration:underline;}
+
+  .main-col{flex:1; min-width:0; display:flex; flex-direction:column;}
+  .topbar{
+    display:flex; align-items:center; justify-content:space-between; padding:16px 22px;
+    border-bottom:1px solid var(--border); background:var(--surface); position:sticky; top:0; z-index:40;
+  }
+  .topbar h1{font-size:18px; font-weight:700; letter-spacing:-.01em;}
+  .content{padding:22px; flex:1;}
+
+  .menu-toggle{display:none; background:none; border:none; color:var(--text-muted); font-size:20px;}
+
+  /* ---------- Stat cards ---------- */
+  .stats-grid{display:grid; grid-template-columns:repeat(auto-fit, minmax(180px,1fr)); gap:14px; margin-bottom:22px;}
+  .stat-card{
+    background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px 20px;
+    display:flex; flex-direction:column; gap:10px; min-width:0;
+  }
+  .stat-top{display:flex; align-items:center; justify-content:space-between;}
+  .stat-label{font-size:12.5px; color:var(--text-muted); font-weight:500;}
+  .stat-icon{
+    width:28px; height:28px; border-radius:8px; display:flex; align-items:center; justify-content:center;
+    background:var(--surface-muted); font-size:14px;
+  }
+  .stat-icon.accent{background:var(--accent-soft); color:var(--accent-text);}
+  .stat-value{font-size:24px; font-weight:700; letter-spacing:-.02em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .stat-sub{font-size:12px; color:var(--text-faint);}
+
+  /* ---------- Panels / cards ---------- */
+  .panel{background:var(--surface); border:1px solid var(--border); border-radius:14px; overflow:hidden;}
+  .panel-header{padding:16px 20px; border-bottom:1px solid var(--border);}
+  .panel-header h2{font-size:14.5px; font-weight:700;}
+  .panel-header p{font-size:12px; color:var(--text-faint); margin-top:2px;}
+
+  .upcoming-row{
+    display:flex; align-items:center; gap:14px; padding:13px 20px; border-bottom:1px solid var(--border);
+    cursor:pointer; transition:background .12s ease;
+  }
+  .upcoming-row:last-child{border-bottom:none;}
+  .upcoming-row:hover{background:var(--surface-muted);}
+  .upcoming-domain{font-size:13.5px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .upcoming-contact{font-size:12px; color:var(--text-faint); margin-top:2px;}
+  .empty-state{padding:36px 20px; text-align:center; color:var(--text-faint); font-size:13.5px;}
+
+  /* ---------- Days ring ---------- */
+  .ring-wrap{position:relative; width:42px; height:42px; flex-shrink:0;}
+  .ring-num{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-size:10px; font-weight:700; color:var(--text);
+  }
+
+  /* ---------- Status pill ---------- */
+  .pill{
+    display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px;
+    font-size:12px; font-weight:600; white-space:nowrap;
+  }
+  .pill-dot{width:6px; height:6px; border-radius:999px;}
+  .pill.verde{color:var(--green-fg); background:var(--green-bg);}
+  .pill.verde .pill-dot{background:var(--green-fg);}
+  .pill.amarelo{color:var(--yellow-fg); background:var(--yellow-bg);}
+  .pill.amarelo .pill-dot{background:var(--yellow-fg);}
+  .pill.laranja{color:var(--orange-fg); background:var(--orange-bg);}
+  .pill.laranja .pill-dot{background:var(--orange-fg);}
+  .pill.vermelho{color:var(--red-fg); background:var(--red-bg);}
+  .pill.vermelho .pill-dot{background:var(--red-fg);}
+  .pill.cinza{color:var(--gray-fg); background:var(--gray-bg);}
+  .pill.cinza .pill-dot{background:var(--gray-fg);}
+
+  .type-badge{display:inline-flex; align-items:center; gap:5px; font-size:12.5px; color:var(--text-muted);}
+
+  /* ---------- Toolbar (list view) ---------- */
+  .toolbar{display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:16px;}
+  .search-box{
+    display:flex; align-items:center; gap:8px; height:38px; padding:0 12px; border-radius:9px;
+    border:1px solid var(--border); background:var(--surface); flex:1 1 240px; min-width:200px;
+  }
+  .search-box input{border:none; outline:none; background:transparent; font-size:13.5px; color:var(--text); width:100%;}
+  .toolbar select{height:38px; border-radius:9px; border:1px solid var(--border); background:var(--surface); color:var(--text); padding:0 12px; font-size:13px;}
+
+  /* ---------- Table ---------- */
+  table{width:100%; border-collapse:collapse; min-width:760px;}
+  thead tr{border-bottom:1px solid var(--border);}
+  th{
+    text-align:left; padding:11px 16px; font-size:11px; font-weight:700; color:var(--text-faint);
+    text-transform:uppercase; letter-spacing:.03em; cursor:pointer; white-space:nowrap; user-select:none;
+  }
+  td{padding:13px 16px; font-size:13px; vertical-align:middle; border-bottom:1px solid var(--border);}
+  tbody tr:last-child td{border-bottom:none;}
+  .table-scroll{overflow-x:auto;}
+  .cell-strong{font-weight:600;}
+  .cell-sub{font-size:11.5px; color:var(--text-faint); margin-top:2px;}
+  .row-actions{display:inline-flex; gap:6px;}
+  .icon-btn{
+    display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px;
+    border-radius:8px; border:1px solid var(--border); background:var(--surface); color:var(--text-muted);
+    font-size:13px; transition:background .15s ease, border-color .15s ease;
+  }
+  .icon-btn:hover{background:var(--surface-muted); border-color:var(--border-strong);}
+  .icon-btn.danger{color:#F09595;}
+
+  /* ---------- Modal ---------- */
+  .modal-overlay{
+    position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center;
+    z-index:150; padding:16px; animation:fadeIn .15s ease;
+  }
+  .modal-overlay.active{display:flex;}
+  .modal{
+    width:560px; max-width:100%; max-height:88vh; overflow-y:auto; background:var(--surface);
+    border:1px solid var(--border); border-radius:16px; box-shadow:0 20px 60px rgba(0,0,0,.5);
+    animation:popIn .18s cubic-bezier(.2,.9,.3,1.2);
+  }
+  .modal.small{width:380px;}
+  .modal-head{display:flex; align-items:center; justify-content:space-between; padding:18px 22px; border-bottom:1px solid var(--border);}
+  .modal-head h2{font-size:16px; font-weight:700;}
+  .modal-close{background:none; border:none; color:var(--text-muted); font-size:18px; padding:4px;}
+  .modal-body{padding:22px; display:flex; flex-direction:column; gap:16px;}
+  .modal-foot{display:flex; justify-content:flex-end; gap:10px; padding:16px 22px; border-top:1px solid var(--border);}
+  .row-2{display:grid; grid-template-columns:1fr 1fr; gap:14px;}
+  .confirm-icon{
+    width:36px; height:36px; border-radius:10px; background:var(--red-bg); color:#F09595;
+    display:flex; align-items:center; justify-content:center; margin-bottom:14px; font-size:17px;
+  }
+  @keyframes fadeIn{from{opacity:0;} to{opacity:1;}}
+  @keyframes popIn{from{opacity:0; transform:translateY(6px) scale(.98);} to{opacity:1; transform:translateY(0) scale(1);}}
+
+  /* ---------- Settings ---------- */
+  .settings-card{background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:22px; display:flex; flex-direction:column; gap:16px; max-width:560px; margin-bottom:20px;}
+  .settings-card h2{font-size:14.5px; font-weight:700;}
+  .theme-options{display:flex; gap:10px;}
+  .theme-opt{
+    flex:1; display:flex; flex-direction:column; align-items:center; gap:6px; padding:14px 8px;
+    border-radius:10px; border:1px solid var(--border); background:transparent; color:var(--text-muted);
+    font-size:12.5px; font-weight:600; transition:all .15s ease;
+  }
+  .theme-opt.active{border-color:var(--accent); background:var(--accent-soft); color:var(--accent-text);}
+  .note-box{background:var(--surface-muted); border:1px solid var(--border); border-radius:14px; padding:16px 20px; max-width:560px;}
+  .note-box p{font-size:12px; color:var(--text-faint); line-height:1.6;}
+
+  /* ---------- Toast ---------- */
+  #toastContainer{position:fixed; bottom:20px; right:20px; display:flex; flex-direction:column; gap:8px; z-index:200;}
+  .toast{
+    background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:10px 16px;
+    display:flex; align-items:center; gap:8px; box-shadow:0 6px 20px rgba(0,0,0,.35); font-size:13.5px;
+    min-width:220px; animation:toastIn .22s ease;
+  }
+  .toast-dot{
+    width:18px; height:18px; border-radius:999px; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:11px;
+  }
+  .toast.success .toast-dot{background:#D6EFE0; color:#1C7A3E;}
+  .toast.error .toast-dot{background:#F3D2D2; color:#96201F;}
+  @keyframes toastIn{from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:translateY(0);}}
+
+  /* ---------- Light theme override ---------- */
+  body.theme-light{
+    --bg:#F7F8FA; --surface:#FFFFFF; --surface-muted:#F1F3F6; --surface-2:#FFFFFF;
+    --border:#E6E8EC; --border-strong:#D7DAE0;
+    --text:#12141A; --text-muted:#686F7A; --text-faint:#9AA1AC;
+    --accent:#2954D6; --accent-soft:#E8EEFC; --accent-text:#1C3C9C;
+    --green-fg:#1C7A3E; --green-bg:#E7F6EC;
+    --yellow-fg:#8A6D06; --yellow-bg:#FBF3D8;
+    --orange-fg:#A65416; --orange-bg:#FCEADA;
+    --red-fg:#B5292B; --red-bg:#FCE4E4;
+    --gray-fg:#5C6270; --gray-bg:#EBECEF;
+  }
+
+  /* ---------- Responsive ---------- */
+  @media (max-width: 860px){
+    .sidebar{
+      position:fixed; left:-240px; top:0; bottom:0; height:100vh; z-index:95; transition:left .2s ease;
+    }
+    .sidebar.open{left:0;}
+    .menu-toggle{display:flex; align-items:center;}
+    #sidebarOverlay{display:none; position:fixed; inset:0; background:rgba(0,0,0,.4); z-index:90;}
+    #sidebarOverlay.active{display:block;}
+  }
+  @media (max-width: 700px){ .col-hide-md{display:none;} }
+  @media (max-width: 560px){ .col-hide-sm{display:none;} }
+</style>
+</head>
+<body>
+
+<!-- ============================= LOGIN ============================= -->
+<div id="loginScreen">
+  <div class="login-card">
+    <div class="login-logo">H</div>
+    <h1>HostFlow</h1>
+    <p>Entre para gerenciar suas hospedagens.</p>
+    <div id="loginError"></div>
+    <div class="field">
+      <label>Usuário</label>
+      <input id="loginUser" placeholder="Digite seu usuário" autocomplete="off">
+    </div>
+    <div class="field">
+      <label>Senha</label>
+      <input id="loginPass" type="password" placeholder="Digite sua senha" autocomplete="off">
+    </div>
+    <button class="btn btn-primary btn-block" onclick="handleLogin()">Entrar</button>
+  </div>
+</div>
+
+<!-- ============================== APP ================================ -->
+<div id="app">
+  <div id="sidebarOverlay" onclick="toggleSidebar(false)"></div>
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-brand">
+      <div class="mark">H</div>
+      <span>HostFlow</span>
+    </div>
+    <button class="nav-item" data-view="dashboard" onclick="setView('dashboard')">📊 Dashboard</button>
+    <button class="nav-item" data-view="list" onclick="setView('list')">📋 Hospedagens</button>
+    <button class="nav-item" data-view="finance" onclick="setView('finance')">📈 Financeiro</button>
+    <button class="nav-item" data-view="settings" onclick="setView('settings')">⚙️ Configurações</button>
+    <div class="sidebar-foot">Dados sincronizados em tempo real via Firestore.</div>
+    <div class="sidebar-user">
+      <span id="sidebarUserLabel">—</span>
+      <button onclick="handleLogout()">Sair</button>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <div class="topbar">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <button class="menu-toggle" onclick="toggleSidebar(true)">☰</button>
+        <h1 id="pageTitle">Dashboard</h1>
+      </div>
+      <button class="btn btn-primary" onclick="openHostingModal(null)">+ Nova hospedagem</button>
+    </div>
+    <div class="content" id="content"></div>
+  </div>
+</div>
+
+<!-- ===================== MODAL: Cadastro/Edição ====================== -->
+<div class="modal-overlay" id="hostingModalOverlay">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="hostingModalTitle">Nova hospedagem</h2>
+      <button class="modal-close" onclick="closeHostingModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>Domínio *</label>
+        <input id="fDomain" placeholder="clinicaflores.com.br">
+        <div class="error" id="errDomain"></div>
+      </div>
+      <div class="row-2">
+        <div class="field">
+          <label>Contato *</label>
+          <input id="fContact" placeholder="Nome do responsável">
+          <div class="error" id="errContact"></div>
+        </div>
+        <div class="field">
+          <label>Telefone</label>
+          <input id="fPhone" placeholder="(11) 90000-0000">
+        </div>
+      </div>
+      <div class="field">
+        <label>Email</label>
+        <input id="fEmail" placeholder="contato@dominio.com.br">
+        <div class="error" id="errEmail"></div>
+      </div>
+      <div class="row-2">
+        <div class="field">
+          <label>Tipo</label>
+          <select id="fType">
+            <option value="site">Site</option>
+            <option value="email">Email</option>
+            <option value="both">Site + Email</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Valor anual (R$) *</label>
+          <input id="fPrice" type="number" min="0" step="0.01" placeholder="0,00">
+          <div class="error" id="errPrice"></div>
+        </div>
+      </div>
+      <div class="field">
+        <label>Data de vencimento *</label>
+        <input id="fDate" type="date">
+        <div class="error" id="errDate"></div>
+      </div>
+      <div class="field">
+        <label>Observações</label>
+        <textarea id="fNotes" placeholder="Notas internas sobre este cliente..."></textarea>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-secondary" onclick="closeHostingModal()">Cancelar</button>
+      <button class="btn btn-primary" onclick="submitHostingForm()">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== MODAL: Confirmar exclusão ==================== -->
+<div class="modal-overlay" id="confirmModalOverlay">
+  <div class="modal small">
+    <div class="modal-body" style="padding-bottom:0;">
+      <div class="confirm-icon">⚠</div>
+      <h2 style="font-size:15.5px; margin-bottom:6px;">Excluir hospedagem?</h2>
+      <p style="font-size:13.5px; color:var(--text-muted); line-height:1.5;" id="confirmText"></p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-secondary" onclick="closeConfirmModal()">Cancelar</button>
+      <button class="btn btn-danger" onclick="confirmDelete()">Excluir</button>
+    </div>
+  </div>
+</div>
+
+<div id="toastContainer"></div>
+
+<script>
+/* =============================================================================
+ * FIREBASE CONFIG — substitua pelos dados do seu projeto
+ * ========================================================================= */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyDNhNv4eIvkAMZv3gIWuddmJub97dGcUEE",
+  authDomain: "hospedagem-e981b.firebaseapp.com",
+  projectId: "hospedagem-e981b",
+  storageBucket: "hospedagem-e981b.firebasestorage.app",
+  messagingSenderId: "986042238455",
+  appId: "1:986042238455:web:6eb3715cf6885b521f9af2"
+};
+
+/* Usuário master fixo, igual ao padrão do MecanicaPro (sempre funciona,
+   mesmo que o Firestore esteja fora do ar). Troque a senha antes de publicar. */
+const MASTER_USER = "wwnunes";
+const MASTER_PASS = "334228";
+
+firebase.initializeApp(FIREBASE_CONFIG);
+const db = firebase.firestore();
+
+/* =============================================================================
+ * ESTADO GLOBAL
+ * ========================================================================= */
+const state = {
+  hostings: [],
+  view: "dashboard",
+  currentUser: null,
+  editingId: null,
+  deleteId: null,
+  search: "",
+  filter: "all",
+  sortKey: "renewalDate",
+  sortDir: "asc",
+  unsubscribe: null,
+};
+
+const MONTHS_PT = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
+let financeChart = null;
+
+/* =============================================================================
+ * UTILITÁRIOS
+ * ========================================================================= */
+function uid(){ return Math.random().toString(36).slice(2,10); }
+
+function daysUntil(dateStr){
+  const today = new Date(); today.setHours(0,0,0,0);
+  const target = new Date(dateStr + "T00:00:00");
+  return Math.round((target - today) / 86400000);
+}
+
+function getStatus(dateStr){
+  const d = daysUntil(dateStr);
+  if(d < 0) return "cinza";
+  if(d < 7) return "vermelho";
+  if(d <= 14) return "laranja";
+  if(d <= 30) return "amarelo";
+  return "verde";
+}
+
+const STATUS_LABEL = { verde:"Em dia", amarelo:"Atenção", laranja:"Em breve", vermelho:"Urgente", cinza:"Vencida" };
+const TYPE_LABEL = { site:"Site", email:"Email", both:"Site + Email" };
+const TYPE_ICON = { site:"🌐", email:"✉️", both:"🗂️" };
+
+function addOneYear(dateStr){
+  const d = new Date(dateStr + "T00:00:00");
+  d.setFullYear(d.getFullYear() + 1);
+  return d.toISOString().slice(0,10);
+}
+
+function formatBRL(value){
+  return new Intl.NumberFormat("pt-BR", { style:"currency", currency:"BRL" }).format(value || 0);
+}
+
+function formatDateBR(dateStr){
+  const [y,m,d] = dateStr.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+function escapeHtml(str){
+  const div = document.createElement("div");
+  div.textContent = str == null ? "" : String(str);
+  return div.innerHTML;
+}
+
+function showToast(message, tone){
+  tone = tone || "success";
+  const el = document.createElement("div");
+  el.className = "toast " + tone;
+  el.innerHTML = `<span class="toast-dot">${tone === "error" ? "!" : "✓"}</span>${escapeHtml(message)}`;
+  document.getElementById("toastContainer").appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+/* =============================================================================
+ * LOGIN / LOGOUT
+ * ========================================================================= */
+function handleLogin(){
+  const user = document.getElementById("loginUser").value.trim();
+  const pass = document.getElementById("loginPass").value;
+  const errBox = document.getElementById("loginError");
+  errBox.style.display = "none";
+
+  if(user === MASTER_USER && pass === MASTER_PASS){
+    loginSuccess({ username: MASTER_USER, role: "Administrador" });
+    return;
+  }
+
+  db.collection("users").where("username", "==", user).limit(1).get()
+    .then((snap) => {
+      if(snap.empty){
+        errBox.textContent = "Usuário ou senha inválidos.";
+        errBox.style.display = "block";
+        return;
+      }
+      const data = snap.docs[0].data();
+      if(data.password === pass){
+        loginSuccess({ username: data.username, role: data.role || "Operador" });
+      } else {
+        errBox.textContent = "Usuário ou senha inválidos.";
+        errBox.style.display = "block";
+      }
+    })
+    .catch(() => {
+      errBox.textContent = "Não foi possível validar no Firestore. Verifique FIREBASE_CONFIG.";
+      errBox.style.display = "block";
+    });
+}
+
+function loginSuccess(userObj){
+  state.currentUser = userObj;
+  document.getElementById("loginScreen").style.display = "none";
+  document.getElementById("app").classList.add("active");
+  document.getElementById("sidebarUserLabel").textContent = `${userObj.username} · ${userObj.role}`;
+  subscribeHostings();
+  setView("dashboard");
+}
+
+function handleLogout(){
+  if(state.unsubscribe) state.unsubscribe();
+  state.currentUser = null;
+  state.hostings = [];
+  document.getElementById("app").classList.remove("active");
+  document.getElementById("loginScreen").style.display = "flex";
+  document.getElementById("loginPass").value = "";
+}
+
+/* =============================================================================
+ * FIRESTORE — camada de dados (troque aqui se mudar de backend)
+ * ========================================================================= */
+function subscribeHostings(){
+  state.unsubscribe = db.collection("hostings").orderBy("renewalDate", "asc")
+    .onSnapshot((snap) => {
+      state.hostings = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      render();
+    }, (err) => {
+      console.error(err);
+      showToast("Erro ao sincronizar com o Firestore.", "error");
+    });
+}
+
+function createHosting(data){
+  return db.collection("hostings").add({
+    ...data,
+    active: true,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  });
+}
+
+function updateHosting(id, patch){
+  return db.collection("hostings").doc(id).update({
+    ...patch,
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  });
+}
+
+function deleteHosting(id){
+  return db.collection("hostings").doc(id).delete();
+}
+
+/* =============================================================================
+ * NAVEGAÇÃO
+ * ========================================================================= */
+const PAGE_TITLES = { dashboard:"Dashboard", list:"Hospedagens", finance:"Financeiro", settings:"Configurações" };
+
+function setView(view){
+  state.view = view;
+  document.getElementById("pageTitle").textContent = PAGE_TITLES[view];
+  document.querySelectorAll(".nav-item").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === view);
+  });
+  toggleSidebar(false);
+  render();
+}
+
+function toggleSidebar(open){
+  document.getElementById("sidebar").classList.toggle("open", !!open);
+  document.getElementById("sidebarOverlay").classList.toggle("active", !!open);
+}
+
+function render(){
+  const el = document.getElementById("content");
+  if(state.view === "dashboard") el.innerHTML = renderDashboard();
+  else if(state.view === "list") el.innerHTML = renderList();
+  else if(state.view === "finance"){ el.innerHTML = renderFinance(); renderFinanceChart(); }
+  else if(state.view === "settings") el.innerHTML = renderSettings();
+}
+
+/* =============================================================================
+ * DASHBOARD
+ * ========================================================================= */
+function renderDaysRing(dateStr){
+  const days = daysUntil(dateStr);
+  const status = getStatus(dateStr);
+  const colorVar = { verde:"var(--green-fg)", amarelo:"var(--yellow-fg)", laranja:"var(--orange-fg)", vermelho:"var(--red-fg)", cinza:"var(--gray-fg)" }[status];
+  const pct = days < 0 ? 1 : Math.max(0, Math.min(1, 1 - days/60));
+  const r = 17, c = 2 * Math.PI * r;
+  const offset = c * (1 - pct);
+  return `
+    <div class="ring-wrap">
+      <svg width="42" height="42" viewBox="0 0 42 42">
+        <circle cx="21" cy="21" r="${r}" fill="none" stroke="var(--border)" stroke-width="3"/>
+        <circle cx="21" cy="21" r="${r}" fill="none" stroke="${colorVar}" stroke-width="3"
+          stroke-dasharray="${c}" stroke-dashoffset="${offset}" stroke-linecap="round"
+          transform="rotate(-90 21 21)"/>
+      </svg>
+      <div class="ring-num">${days < 0 ? "—" : days}</div>
+    </div>`;
+}
+
+function renderPill(status){
+  return `<span class="pill ${status}"><span class="pill-dot"></span>${STATUS_LABEL[status]}</span>`;
+}
+
+function renderTypeBadge(type){
+  return `<span class="type-badge">${TYPE_ICON[type]} ${TYPE_LABEL[type]}</span>`;
+}
+
+function renderDashboard(){
+  const active = state.hostings.filter((h) => h.active !== false);
+  const now = new Date();
+
+  const total = active.length;
+  const receitaAnual = active.reduce((sum,h) => sum + Number(h.annualPrice||0), 0);
+  const vencimentosMes = active.filter((h) => {
+    const d = new Date(h.renewalDate + "T00:00:00");
+    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+  }).length;
+  const vencidas = active.filter((h) => daysUntil(h.renewalDate) < 0).length;
+  const proximos30 = active.filter((h) => { const d = daysUntil(h.renewalDate); return d >= 0 && d <= 30; }).length;
+  const ticketMedio = total > 0 ? receitaAnual / total : 0;
+  const clientesUnicos = new Set(active.map((h) => (h.contactName||"").trim().toLowerCase())).size;
+  const proximoVenc = [...active].filter((h) => daysUntil(h.renewalDate) >= 0)
+    .sort((a,b) => daysUntil(a.renewalDate) - daysUntil(b.renewalDate))[0];
+
+  const upcoming = [...active].filter((h) => daysUntil(h.renewalDate) >= 0)
+    .sort((a,b) => daysUntil(a.renewalDate) - daysUntil(b.renewalDate)).slice(0,8);
+
+  const upcomingHtml = upcoming.length === 0
+    ? `<div class="empty-state">Nenhum vencimento pendente no momento.</div>`
+    : upcoming.map((h) => `
+        <div class="upcoming-row" onclick="openHostingModal('${h.id}')">
+          ${renderDaysRing(h.renewalDate)}
+          <div style="flex:1; min-width:0;">
+            <div class="upcoming-domain">${escapeHtml(h.domain)}</div>
+            <div class="upcoming-contact">${escapeHtml(h.contactName)}</div>
+          </div>
+          <div style="width:120px;" class="col-hide-md">${renderTypeBadge(h.hostingType)}</div>
+          <div style="width:90px; font-size:13px; font-weight:600; text-align:right;" class="col-hide-sm">${formatBRL(h.annualPrice)}</div>
+          <div style="width:100px; text-align:right;">${renderPill(getStatus(h.renewalDate))}</div>
+        </div>`).join("");
+
+  return `
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Total de hospedagens</span><span class="stat-icon">🏢</span></div><div class="stat-value">${total}</div></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Receita anual</span><span class="stat-icon accent">💰</span></div><div class="stat-value">${formatBRL(receitaAnual)}</div></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Vencimentos este mês</span><span class="stat-icon">🗓️</span></div><div class="stat-value">${vencimentosMes}</div></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Hospedagens vencidas</span><span class="stat-icon">⚠️</span></div><div class="stat-value">${vencidas}</div></div>
+    </div>
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Clientes ativos</span><span class="stat-icon">👥</span></div><div class="stat-value">${clientesUnicos}</div><div class="stat-sub">Contatos únicos</div></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Ticket médio</span><span class="stat-icon">🎫</span></div><div class="stat-value">${formatBRL(ticketMedio)}</div><div class="stat-sub">Por hospedagem</div></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Vencem em 30 dias</span><span class="stat-icon">🗓️</span></div><div class="stat-value">${proximos30}</div></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Vence primeiro</span><span class="stat-icon">🌐</span></div><div class="stat-value">${proximoVenc ? escapeHtml(proximoVenc.domain) : "—"}</div><div class="stat-sub">${proximoVenc ? `em ${daysUntil(proximoVenc.renewalDate)} dias` : "Nenhum pendente"}</div></div>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><h2>Próximos vencimentos</h2></div>
+      ${upcomingHtml}
+    </div>`;
+}
+
+/* =============================================================================
+ * LISTA
+ * ========================================================================= */
+const FILTERS = [
+  {key:"all", label:"Todos"}, {key:"site", label:"Somente site"}, {key:"email", label:"Somente email"},
+  {key:"both", label:"Ambos"}, {key:"upcoming", label:"Próximos vencimentos"}, {key:"overdue", label:"Vencidos"},
+];
+const SORTS = [
+  {key:"domain", label:"Nome"}, {key:"annualPrice", label:"Valor"}, {key:"renewalDate", label:"Data"}, {key:"contactName", label:"Contato"},
+];
+
+function getFilteredHostings(){
+  let list = state.hostings.filter((h) => h.active !== false);
+  const q = state.search.trim().toLowerCase();
+  if(q){
+    list = list.filter((h) => [h.domain,h.contactName,h.phone,h.email].some((f) => (f||"").toLowerCase().includes(q)));
+  }
+  if(["site","email","both"].includes(state.filter)){
+    list = list.filter((h) => h.hostingType === state.filter);
+  } else if(state.filter === "upcoming"){
+    list = list.filter((h) => { const d = daysUntil(h.renewalDate); return d >= 0 && d <= 30; });
+  } else if(state.filter === "overdue"){
+    list = list.filter((h) => daysUntil(h.renewalDate) < 0);
+  }
+  list.sort((a,b) => {
+    let av = a[state.sortKey], bv = b[state.sortKey];
+    if(state.sortKey === "annualPrice"){ av = Number(av); bv = Number(bv); }
+    else { av = (av||"").toString().toLowerCase(); bv = (bv||"").toString().toLowerCase(); }
+    if(av < bv) return state.sortDir === "asc" ? -1 : 1;
+    if(av > bv) return state.sortDir === "asc" ? 1 : -1;
+    return 0;
+  });
+  return list;
+}
+
+function renderList(){
+  const list = getFilteredHostings();
+  const rows = list.length === 0
+    ? `<tr><td colspan="7" class="empty-state">Nenhuma hospedagem encontrada com esses filtros.</td></tr>`
+    : list.map((h) => `
+        <tr>
+          <td><div class="cell-strong">${escapeHtml(h.domain)}</div><div class="cell-sub">${escapeHtml(h.contactName)}</div></td>
+          <td>${formatBRL(h.annualPrice)}</td>
+          <td><div>${formatDateBR(h.renewalDate)}</div><div class="cell-sub">${daysUntil(h.renewalDate) >= 0 ? `em ${daysUntil(h.renewalDate)} dias` : `${Math.abs(daysUntil(h.renewalDate))} dias atrás`}</div></td>
+          <td>${escapeHtml(h.contactName)}</td>
+          <td>${renderTypeBadge(h.hostingType)}</td>
+          <td>${renderPill(getStatus(h.renewalDate))}</td>
+          <td style="text-align:right;">
+            <div class="row-actions">
+              <button class="icon-btn" title="Renovar (+1 ano)" onclick="handleRenew('${h.id}')">⟳</button>
+              <button class="icon-btn" title="Editar" onclick="openHostingModal('${h.id}')">✎</button>
+              <button class="icon-btn danger" title="Excluir" onclick="openConfirmModal('${h.id}')">🗑</button>
+            </div>
+          </td>
+        </tr>`).join("");
+
+  const sortArrow = (key) => state.sortKey === key ? (state.sortDir === "asc" ? "▲" : "▼") : "";
+
+  return `
+    <div class="toolbar">
+      <div class="search-box">
+        <span>🔍</span>
+        <input placeholder="Buscar por domínio, contato, telefone ou email..." value="${escapeHtml(state.search)}" oninput="handleSearch(this.value)">
+      </div>
+      <select onchange="handleFilter(this.value)">
+        ${FILTERS.map((f) => `<option value="${f.key}" ${state.filter===f.key?"selected":""}>${f.label}</option>`).join("")}
+      </select>
+    </div>
+    <div class="panel">
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              ${SORTS.map((s) => `<th onclick="handleSort('${s.key}')">${s.label} ${sortArrow(s.key)}</th>`).join("")}
+              <th>Tipo</th><th>Status</th><th style="text-align:right;">Ações</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+function handleSearch(v){ state.search = v; render(); }
+function handleFilter(v){ state.filter = v; render(); }
+function handleSort(key){
+  if(state.sortKey === key) state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
+  else { state.sortKey = key; state.sortDir = "asc"; }
+  render();
+}
+
+/* =============================================================================
+ * FINANCEIRO
+ * ========================================================================= */
+function renderFinance(){
+  const active = state.hostings.filter((h) => h.active !== false);
+  const receitaAnual = active.reduce((sum,h) => sum + Number(h.annualPrice||0), 0);
+  const receitaMensal = receitaAnual / 12;
+  return `
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Receita anual</span><span class="stat-icon accent">💰</span></div><div class="stat-value">${formatBRL(receitaAnual)}</div></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Receita mensal prevista</span><span class="stat-icon">📈</span></div><div class="stat-value">${formatBRL(receitaMensal)}</div><div class="stat-sub">Média (receita anual ÷ 12)</div></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Renovações ativas</span><span class="stat-icon">⟳</span></div><div class="stat-value">${active.length}</div></div>
+    </div>
+    <div class="panel" style="padding:20px 12px 12px;">
+      <div style="padding:0 12px 4px;"><h2 style="font-size:14.5px; font-weight:700;">Receita prevista por mês</h2><p style="font-size:12px; color:var(--text-faint); margin-top:2px;">Soma dos valores anuais por mês de vencimento</p></div>
+      <div style="width:100%; height:280px; padding:12px;"><canvas id="financeChartCanvas"></canvas></div>
+    </div>`;
+}
+
+function renderFinanceChart(){
+  const active = state.hostings.filter((h) => h.active !== false);
+  const totals = new Array(12).fill(0);
+  active.forEach((h) => {
+    const m = new Date(h.renewalDate + "T00:00:00").getMonth();
+    totals[m] += Number(h.annualPrice || 0);
+  });
+  const ctx = document.getElementById("financeChartCanvas");
+  if(!ctx) return;
+  if(financeChart) financeChart.destroy();
+  const styles = getComputedStyle(document.body);
+  financeChart = new Chart(ctx, {
+    type: "bar",
+    data: { labels: MONTHS_PT, datasets: [{ data: totals, backgroundColor: styles.getPropertyValue("--accent").trim(), borderRadius: 6, maxBarThickness: 36 }] },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display:false }, tooltip: { callbacks: { label: (c) => formatBRL(c.parsed.y) } } },
+      scales: {
+        x: { grid: { display:false }, ticks: { color: styles.getPropertyValue("--text-faint").trim(), font:{size:12} } },
+        y: { grid: { color: styles.getPropertyValue("--border").trim() }, ticks: { color: styles.getPropertyValue("--text-faint").trim(), font:{size:11}, callback:(v) => v>=1000 ? (v/1000)+"k" : v } },
+      },
+    },
+  });
+}
+
+/* =============================================================================
+ * CONFIGURAÇÕES
+ * ========================================================================= */
+let currentTheme = "dark";
+
+function renderSettings(){
+  return `
+    <div class="settings-card">
+      <h2>Tema</h2>
+      <div class="theme-options">
+        <button class="theme-opt ${currentTheme==='light'?'active':''}" onclick="setTheme('light')">☀️ Claro</button>
+        <button class="theme-opt ${currentTheme==='dark'?'active':''}" onclick="setTheme('dark')">🌙 Escuro</button>
+        <button class="theme-opt ${currentTheme==='system'?'active':''}" onclick="setTheme('system')">🖥️ Sistema</button>
+      </div>
+    </div>
+    <div class="note-box">
+      <p>Este arquivo é independente (HTML + JS + Firestore), pronto para publicar no GitHub Pages, igual ao MecanicaPro. Estrutura preparada para: avisos por email, integração com WhatsApp, exportação em Excel/PDF, múltiplos usuários e empresas, e cobrança via Stripe ou Mercado Pago.</p>
+    </div>`;
+}
+
+function setTheme(mode){
+  currentTheme = mode;
+  applyTheme();
+  render();
+}
+
+function applyTheme(){
+  const isDark = currentTheme === "dark" || (currentTheme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.body.classList.toggle("theme-light", !isDark);
+}
+
+if(window.matchMedia){
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    if(currentTheme === "system") applyTheme();
+  });
+}
+
+/* =============================================================================
+ * MODAL: CADASTRO / EDIÇÃO
+ * ========================================================================= */
+function openHostingModal(id){
+  state.editingId = id;
+  const h = id ? state.hostings.find((x) => x.id === id) : null;
+  document.getElementById("hostingModalTitle").textContent = h ? "Editar hospedagem" : "Nova hospedagem";
+  document.getElementById("fDomain").value = h ? h.domain : "";
+  document.getElementById("fContact").value = h ? h.contactName : "";
+  document.getElementById("fPhone").value = h ? (h.phone||"") : "";
+  document.getElementById("fEmail").value = h ? (h.email||"") : "";
+  document.getElementById("fType").value = h ? h.hostingType : "site";
+  document.getElementById("fPrice").value = h ? h.annualPrice : "";
+  document.getElementById("fDate").value = h ? h.renewalDate : "";
+  document.getElementById("fNotes").value = h ? (h.notes||"") : "";
+  ["errDomain","errContact","errEmail","errPrice","errDate"].forEach((id2) => document.getElementById(id2).textContent = "");
+  ["fDomain","fContact","fEmail","fPrice","fDate"].forEach((id2) => document.getElementById(id2).classList.remove("has-error"));
+  document.getElementById("hostingModalOverlay").classList.add("active");
+}
+
+function closeHostingModal(){
+  document.getElementById("hostingModalOverlay").classList.remove("active");
+}
+
+function submitHostingForm(){
+  const domain = document.getElementById("fDomain").value.trim();
+  const contact = document.getElementById("fContact").value.trim();
+  const phone = document.getElementById("fPhone").value.trim();
+  const email = document.getElementById("fEmail").value.trim();
+  const type = document.getElementById("fType").value;
+  const priceRaw = document.getElementById("fPrice").value;
+  const date = document.getElementById("fDate").value;
+  const notes = document.getElementById("fNotes").value.trim();
+
+  let hasError = false;
+  const setErr = (fieldId, errId, msg) => {
+    document.getElementById(errId).textContent = msg;
+    document.getElementById(fieldId).classList.toggle("has-error", !!msg);
+    if(msg) hasError = true;
+  };
+
+  setErr("fDomain","errDomain", domain ? "" : "Informe o domínio.");
+  setErr("fContact","errContact", contact ? "" : "Informe o contato.");
+  setErr("fDate","errDate", date ? "" : "Informe a data de vencimento.");
+  const priceNum = Number(priceRaw);
+  setErr("fPrice","errPrice", (priceRaw === "" || isNaN(priceNum) || priceNum < 0) ? "Informe um valor válido." : "");
+  setErr("fEmail","errEmail", (email && !/^\S+@\S+\.\S+$/.test(email)) ? "Email inválido." : "");
+
+  if(hasError) return;
+
+  const payload = { domain, contactName: contact, phone, email, hostingType: type, annualPrice: priceNum, renewalDate: date, notes };
+
+  const action = state.editingId ? updateHosting(state.editingId, payload) : createHosting(payload);
+  action.then(() => {
+    showToast(state.editingId ? "Hospedagem atualizada." : "Hospedagem cadastrada.");
+    closeHostingModal();
+  }).catch((err) => {
+    console.error(err);
+    showToast("Erro ao salvar no Firestore.", "error");
+  });
+}
+
+/* =============================================================================
+ * MODAL: CONFIRMAR EXCLUSÃO
+ * ========================================================================= */
+function openConfirmModal(id){
+  state.deleteId = id;
+  const h = state.hostings.find((x) => x.id === id);
+  document.getElementById("confirmText").textContent = h ? `Isso removerá "${h.domain}" permanentemente da lista.` : "";
+  document.getElementById("confirmModalOverlay").classList.add("active");
+}
+
+function closeConfirmModal(){
+  document.getElementById("confirmModalOverlay").classList.remove("active");
+}
+
+function confirmDelete(){
+  if(!state.deleteId) return;
+  deleteHosting(state.deleteId).then(() => {
+    showToast("Hospedagem excluída.");
+    closeConfirmModal();
+  }).catch((err) => {
+    console.error(err);
+    showToast("Erro ao excluir no Firestore.", "error");
+  });
+}
+
+/* =============================================================================
+ * RENOVAÇÃO (+1 ANO)
+ * ========================================================================= */
+function handleRenew(id){
+  const h = state.hostings.find((x) => x.id === id);
+  if(!h) return;
+  const newDate = addOneYear(h.renewalDate);
+  updateHosting(id, { renewalDate: newDate }).then(() => {
+    showToast(`${h.domain} renovada para ${formatDateBR(newDate)}.`);
+  }).catch((err) => {
+    console.error(err);
+    showToast("Erro ao renovar no Firestore.", "error");
+  });
+}
+
+/* =============================================================================
+ * INICIALIZAÇÃO
+ * ========================================================================= */
+applyTheme();
+document.getElementById("loginPass").addEventListener("keydown", (e) => { if(e.key === "Enter") handleLogin(); });
+</script>
+</body>
+</html>
