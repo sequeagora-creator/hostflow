@@ -191,6 +191,8 @@
   .pill.vermelho .pill-dot{background:var(--red-fg);}
   .pill.cinza{color:var(--gray-fg); background:var(--gray-bg);}
   .pill.cinza .pill-dot{background:var(--gray-fg);}
+  .pill.pago{color:var(--green-fg); background:var(--green-bg);}
+  .pill.pago .pill-dot{background:var(--green-fg);}
 
   .type-badge{display:inline-flex; align-items:center; gap:5px; font-size:12.5px; color:var(--text-muted);}
 
@@ -261,6 +263,12 @@
   .theme-opt.active{border-color:var(--accent); background:var(--accent-soft); color:var(--accent-text);}
   .note-box{background:var(--surface-muted); border:1px solid var(--border); border-radius:14px; padding:16px 20px; max-width:560px;}
   .note-box p{font-size:12px; color:var(--text-faint); line-height:1.6;}
+
+  /* ---------- Mensalidades / cobranças ---------- */
+  .install-grid{display:flex; flex-direction:column; gap:12px; padding:14px; border:1px solid var(--border); border-radius:12px; background:var(--surface-2);}
+  .install-grid .row-2{gap:10px;}
+  .section-alert .panel-header{display:flex; align-items:center; gap:8px;}
+  .section-alert .panel-header h2{color:var(--red-fg);}
 
   /* ---------- Toast ---------- */
   #toastContainer{position:fixed; bottom:20px; right:20px; display:flex; flex-direction:column; gap:8px; z-index:200;}
@@ -334,6 +342,7 @@
     </div>
     <button class="nav-item" data-view="dashboard" onclick="setView('dashboard')">📊 Dashboard</button>
     <button class="nav-item" data-view="list" onclick="setView('list')">📋 Hospedagens</button>
+    <button class="nav-item" data-view="charges" onclick="setView('charges')">💳 Mensalidades</button>
     <button class="nav-item" data-view="finance" onclick="setView('finance')">📈 Financeiro</button>
     <button class="nav-item" data-view="settings" onclick="setView('settings')">⚙️ Configurações</button>
     <div class="sidebar-foot">Dados sincronizados em tempo real via Firestore.</div>
@@ -349,7 +358,7 @@
         <button class="menu-toggle" onclick="toggleSidebar(true)">☰</button>
         <h1 id="pageTitle">Dashboard</h1>
       </div>
-      <button class="btn btn-primary" onclick="openHostingModal(null)">+ Nova hospedagem</button>
+      <button class="btn btn-primary" id="primaryActionBtn" onclick="handlePrimaryAction()">+ Nova hospedagem</button>
     </div>
     <div class="content" id="content"></div>
   </div>
@@ -416,6 +425,86 @@
   </div>
 </div>
 
+<!-- ===================== MODAL: Mensalidade / cobrança ====================== -->
+<div class="modal-overlay" id="chargeModalOverlay">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="chargeModalTitle">Nova mensalidade</h2>
+      <button class="modal-close" onclick="closeChargeModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>Tipo de cobrança *</label>
+        <select id="cType" onchange="handleChargeTypeChange()">
+          <option value="recurring">Mensalidade recorrente (marketing)</option>
+          <option value="once">Vencimento avulso (data única)</option>
+          <option value="installment">Serviço parcelado (3x, datas específicas)</option>
+        </select>
+      </div>
+      <div class="row-2">
+        <div class="field">
+          <label>Cliente *</label>
+          <input id="cClient" placeholder="Nome do cliente">
+          <div class="error" id="errCClient"></div>
+        </div>
+        <div class="field">
+          <label>Telefone</label>
+          <input id="cPhone" placeholder="(11) 90000-0000">
+        </div>
+      </div>
+      <div class="field">
+        <label>Email</label>
+        <input id="cEmail" placeholder="contato@cliente.com.br">
+      </div>
+      <div class="field">
+        <label>Serviço / descrição *</label>
+        <input id="cService" placeholder="Gestão de redes sociais, tráfego pago...">
+        <div class="error" id="errCService"></div>
+      </div>
+
+      <div id="cSimpleFields">
+        <div class="row-2">
+          <div class="field">
+            <label id="cValueLabel">Valor mensal (R$) *</label>
+            <input id="cValue" type="number" min="0" step="0.01" placeholder="0,00">
+            <div class="error" id="errCValue"></div>
+          </div>
+          <div class="field">
+            <label id="cDateLabel">Próximo vencimento *</label>
+            <input id="cDate" type="date">
+            <div class="error" id="errCDate"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="cInstallmentFields" class="install-grid" style="display:none;">
+        <div class="row-2">
+          <div class="field"><label>Parcela 1 — valor (R$) *</label><input id="cInst1Value" type="number" min="0" step="0.01" placeholder="0,00"></div>
+          <div class="field"><label>Parcela 1 — vencimento *</label><input id="cInst1Date" type="date"></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label>Parcela 2 — valor (R$) *</label><input id="cInst2Value" type="number" min="0" step="0.01" placeholder="0,00"></div>
+          <div class="field"><label>Parcela 2 — vencimento *</label><input id="cInst2Date" type="date"></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label>Parcela 3 — valor (R$) *</label><input id="cInst3Value" type="number" min="0" step="0.01" placeholder="0,00"></div>
+          <div class="field"><label>Parcela 3 — vencimento *</label><input id="cInst3Date" type="date"></div>
+        </div>
+        <div class="error" id="errCInstall"></div>
+      </div>
+
+      <div class="field">
+        <label>Observações</label>
+        <textarea id="cNotes" placeholder="Notas internas..."></textarea>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-secondary" onclick="closeChargeModal()">Cancelar</button>
+      <button class="btn btn-primary" onclick="submitChargeForm()">Salvar</button>
+    </div>
+  </div>
+</div>
+
 <!-- ===================== MODAL: Confirmar exclusão ==================== -->
 <div class="modal-overlay" id="confirmModalOverlay">
   <div class="modal small">
@@ -459,15 +548,21 @@ const db = firebase.firestore();
  * ========================================================================= */
 const state = {
   hostings: [],
+  charges: [],
   view: "dashboard",
   currentUser: null,
   editingId: null,
   deleteId: null,
+  deleteType: "hosting",
   search: "",
   filter: "all",
   sortKey: "renewalDate",
   sortDir: "asc",
+  chargeEditingId: null,
+  chargeSearch: "",
+  chargeFilter: "all",
   unsubscribe: null,
+  unsubscribeCharges: null,
 };
 
 const MONTHS_PT = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
@@ -496,11 +591,53 @@ function getStatus(dateStr){
 const STATUS_LABEL = { verde:"Em dia", amarelo:"Atenção", laranja:"Em breve", vermelho:"Urgente", cinza:"Vencida" };
 const TYPE_LABEL = { site:"Site", email:"Email", both:"Site + Email" };
 const TYPE_ICON = { site:"🌐", email:"✉️", both:"🗂️" };
+const CHARGE_TYPE_LABEL = { recurring:"Recorrente", once:"Avulso", installment:"Parcelado" };
+const CHARGE_TYPE_ICON = { recurring:"🔁", once:"🧾", installment:"📆" };
 
 function addOneYear(dateStr){
   const d = new Date(dateStr + "T00:00:00");
   d.setFullYear(d.getFullYear() + 1);
   return d.toISOString().slice(0,10);
+}
+
+function addOneMonth(dateStr){
+  const d = new Date(dateStr + "T00:00:00");
+  d.setMonth(d.getMonth() + 1);
+  return d.toISOString().slice(0,10);
+}
+
+function flattenCharges(list){
+  const rows = [];
+  (list||[]).forEach((c) => {
+    if(c.chargeType === "installment"){
+      (c.installments||[]).forEach((inst) => {
+        rows.push({
+          chargeId:c.id, seq:inst.seq, client:c.clientName, phone:c.phone, email:c.email,
+          service:c.service, value:Number(inst.value||0), dueDate:inst.dueDate, paid:!!inst.paid,
+          type:"installment", label:`Parcela ${inst.seq}/3`, notes:c.notes,
+        });
+      });
+    } else {
+      rows.push({
+        chargeId:c.id, seq:null, client:c.clientName, phone:c.phone, email:c.email,
+        service:c.service, value:Number(c.value||0), dueDate:c.dueDate,
+        paid: c.chargeType === "once" ? !!c.paid : false,
+        type:c.chargeType, label: c.chargeType === "recurring" ? "Mensalidade" : "Avulso", notes:c.notes,
+      });
+    }
+  });
+  return rows;
+}
+
+function getRowStatus(row){
+  if(row.paid) return "pago";
+  return getStatus(row.dueDate);
+}
+
+const ROW_STATUS_LABEL = { ...STATUS_LABEL, pago:"Pago" };
+
+function renderRowPill(status){
+  return `<span class="pill ${status}"><span class="pill-dot"></span>${ROW_STATUS_LABEL[status]}</span>`;
 }
 
 function formatBRL(value){
@@ -568,13 +705,16 @@ function loginSuccess(userObj){
   document.getElementById("app").classList.add("active");
   document.getElementById("sidebarUserLabel").textContent = `${userObj.username} · ${userObj.role}`;
   subscribeHostings();
+  subscribeCharges();
   setView("dashboard");
 }
 
 function handleLogout(){
   if(state.unsubscribe) state.unsubscribe();
+  if(state.unsubscribeCharges) state.unsubscribeCharges();
   state.currentUser = null;
   state.hostings = [];
+  state.charges = [];
   document.getElementById("app").classList.remove("active");
   document.getElementById("loginScreen").style.display = "flex";
   document.getElementById("loginPass").value = "";
@@ -614,10 +754,41 @@ function deleteHosting(id){
   return db.collection("hostings").doc(id).delete();
 }
 
+function subscribeCharges(){
+  state.unsubscribeCharges = db.collection("charges")
+    .onSnapshot((snap) => {
+      state.charges = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      render();
+    }, (err) => {
+      console.error(err);
+      showToast("Erro ao sincronizar mensalidades com o Firestore.", "error");
+    });
+}
+
+function createCharge(data){
+  return db.collection("charges").add({
+    ...data,
+    active: true,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  });
+}
+
+function updateCharge(id, patch){
+  return db.collection("charges").doc(id).update({
+    ...patch,
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  });
+}
+
+function deleteCharge(id){
+  return db.collection("charges").doc(id).delete();
+}
+
 /* =============================================================================
  * NAVEGAÇÃO
  * ========================================================================= */
-const PAGE_TITLES = { dashboard:"Dashboard", list:"Hospedagens", finance:"Financeiro", settings:"Configurações" };
+const PAGE_TITLES = { dashboard:"Dashboard", list:"Hospedagens", charges:"Mensalidades", finance:"Financeiro", settings:"Configurações" };
 
 function setView(view){
   state.view = view;
@@ -625,8 +796,20 @@ function setView(view){
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.view === view);
   });
+  updatePrimaryButton();
   toggleSidebar(false);
   render();
+}
+
+function updatePrimaryButton(){
+  const btn = document.getElementById("primaryActionBtn");
+  if(!btn) return;
+  btn.textContent = state.view === "charges" ? "+ Nova mensalidade" : "+ Nova hospedagem";
+}
+
+function handlePrimaryAction(){
+  if(state.view === "charges") openChargeModal(null);
+  else openHostingModal(null);
 }
 
 function toggleSidebar(open){
@@ -638,6 +821,7 @@ function render(){
   const el = document.getElementById("content");
   if(state.view === "dashboard") el.innerHTML = renderDashboard();
   else if(state.view === "list") el.innerHTML = renderList();
+  else if(state.view === "charges") el.innerHTML = renderCharges();
   else if(state.view === "finance"){ el.innerHTML = renderFinance(); renderFinanceChart(); }
   else if(state.view === "settings") el.innerHTML = renderSettings();
 }
@@ -706,6 +890,36 @@ function renderDashboard(){
           <div style="width:100px; text-align:right;">${renderPill(getStatus(h.renewalDate))}</div>
         </div>`).join("");
 
+  const hostingsVencidas = [...active].filter((h) => daysUntil(h.renewalDate) < 0)
+    .sort((a,b) => daysUntil(b.renewalDate) - daysUntil(a.renewalDate));
+
+  const vencidasHtml = hostingsVencidas.map((h) => `
+        <div class="upcoming-row" onclick="openHostingModal('${h.id}')">
+          ${renderDaysRing(h.renewalDate)}
+          <div style="flex:1; min-width:0;">
+            <div class="upcoming-domain">${escapeHtml(h.domain)}</div>
+            <div class="upcoming-contact">${escapeHtml(h.contactName)}</div>
+          </div>
+          <div style="width:120px;" class="col-hide-md">${renderTypeBadge(h.hostingType)}</div>
+          <div style="width:90px; font-size:13px; font-weight:600; text-align:right;" class="col-hide-sm">${formatBRL(h.annualPrice)}</div>
+          <div style="width:100px; text-align:right;">${renderPill("cinza")}</div>
+        </div>`).join("");
+
+  const chargeRows = flattenCharges(state.charges.filter((c) => c.active !== false));
+  const chargesVencidas = chargeRows.filter((r) => getRowStatus(r) === "cinza")
+    .sort((a,b) => daysUntil(a.dueDate) - daysUntil(b.dueDate));
+
+  const chargesVencidasHtml = chargesVencidas.map((r) => `
+        <div class="upcoming-row" onclick="openChargeModal('${r.chargeId}')">
+          ${renderDaysRing(r.dueDate)}
+          <div style="flex:1; min-width:0;">
+            <div class="upcoming-domain">${escapeHtml(r.client)}</div>
+            <div class="upcoming-contact">${escapeHtml(r.service||"")} · ${r.label}</div>
+          </div>
+          <div style="width:90px; font-size:13px; font-weight:600; text-align:right;" class="col-hide-sm">${formatBRL(r.value)}</div>
+          <div style="width:100px; text-align:right;">${renderRowPill("cinza")}</div>
+        </div>`).join("");
+
   return `
     <div class="stats-grid">
       <div class="stat-card"><div class="stat-top"><span class="stat-label">Total de hospedagens</span><span class="stat-icon">🏢</span></div><div class="stat-value">${total}</div></div>
@@ -717,8 +931,18 @@ function renderDashboard(){
       <div class="stat-card"><div class="stat-top"><span class="stat-label">Clientes ativos</span><span class="stat-icon">👥</span></div><div class="stat-value">${clientesUnicos}</div><div class="stat-sub">Contatos únicos</div></div>
       <div class="stat-card"><div class="stat-top"><span class="stat-label">Ticket médio</span><span class="stat-icon">🎫</span></div><div class="stat-value">${formatBRL(ticketMedio)}</div><div class="stat-sub">Por hospedagem</div></div>
       <div class="stat-card"><div class="stat-top"><span class="stat-label">Vencem em 30 dias</span><span class="stat-icon">🗓️</span></div><div class="stat-value">${proximos30}</div></div>
-      <div class="stat-card"><div class="stat-top"><span class="stat-label">Vence primeiro</span><span class="stat-icon">🌐</span></div><div class="stat-value">${proximoVenc ? escapeHtml(proximoVenc.domain) : "—"}</div><div class="stat-sub">${proximoVenc ? `em ${daysUntil(proximoVenc.renewalDate)} dias` : "Nenhum pendente"}</div></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Mensalidades vencidas</span><span class="stat-icon">⚠️</span></div><div class="stat-value">${chargesVencidas.length}</div></div>
     </div>
+    ${hostingsVencidas.length > 0 ? `
+    <div class="panel section-alert" style="margin-bottom:22px;">
+      <div class="panel-header"><h2>⚠️ Hospedagens vencidas</h2></div>
+      ${vencidasHtml}
+    </div>` : ""}
+    ${chargesVencidas.length > 0 ? `
+    <div class="panel section-alert" style="margin-bottom:22px;">
+      <div class="panel-header"><h2>⚠️ Mensalidades vencidas</h2></div>
+      ${chargesVencidasHtml}
+    </div>` : ""}
     <div class="panel">
       <div class="panel-header"><h2>Próximos vencimentos</h2></div>
       ${upcomingHtml}
@@ -817,20 +1041,105 @@ function handleSort(key){
 }
 
 /* =============================================================================
+ * MENSALIDADES / COBRANÇAS
+ * ========================================================================= */
+const CHARGE_FILTERS = [
+  {key:"all", label:"Todos"}, {key:"recurring", label:"Recorrentes"}, {key:"once", label:"Avulsos"},
+  {key:"installment", label:"Parcelados"}, {key:"overdue", label:"Vencidos"}, {key:"pago", label:"Pagos"},
+];
+
+function getFilteredChargeRows(){
+  let rows = flattenCharges(state.charges.filter((c) => c.active !== false));
+  const q = state.chargeSearch.trim().toLowerCase();
+  if(q){
+    rows = rows.filter((r) => [r.client,r.service,r.phone,r.email].some((f) => (f||"").toLowerCase().includes(q)));
+  }
+  if(["recurring","once","installment"].includes(state.chargeFilter)){
+    rows = rows.filter((r) => r.type === state.chargeFilter);
+  } else if(state.chargeFilter === "overdue"){
+    rows = rows.filter((r) => getRowStatus(r) === "cinza");
+  } else if(state.chargeFilter === "pago"){
+    rows = rows.filter((r) => r.paid);
+  }
+  rows.sort((a,b) => daysUntil(a.dueDate) - daysUntil(b.dueDate));
+  return rows;
+}
+
+function renderCharges(){
+  const rows = getFilteredChargeRows();
+  const rowsHtml = rows.length === 0
+    ? `<tr><td colspan="7" class="empty-state">Nenhuma mensalidade encontrada com esses filtros.</td></tr>`
+    : rows.map((r) => {
+        const status = getRowStatus(r);
+        let actionBtn = "";
+        if(r.type === "recurring"){
+          actionBtn = `<button class="icon-btn" title="Marcar paga (renova +1 mês)" onclick="handleRenewCharge('${r.chargeId}')">⟳</button>`;
+        } else if(!r.paid){
+          actionBtn = `<button class="icon-btn" title="Marcar como paga" onclick="handleMarkPaid('${r.chargeId}', ${r.seq === null ? "null" : r.seq})">✓</button>`;
+        }
+        return `
+        <tr>
+          <td><div class="cell-strong">${escapeHtml(r.client)}</div><div class="cell-sub">${escapeHtml(r.service||"")}</div></td>
+          <td><span class="type-badge">${CHARGE_TYPE_ICON[r.type]} ${r.label}</span></td>
+          <td>${formatBRL(r.value)}</td>
+          <td><div>${formatDateBR(r.dueDate)}</div><div class="cell-sub">${daysUntil(r.dueDate) >= 0 ? `em ${daysUntil(r.dueDate)} dias` : `${Math.abs(daysUntil(r.dueDate))} dias atrás`}</div></td>
+          <td>${renderRowPill(status)}</td>
+          <td style="text-align:right;">
+            <div class="row-actions">
+              ${actionBtn}
+              <button class="icon-btn" title="Editar" onclick="openChargeModal('${r.chargeId}')">✎</button>
+              <button class="icon-btn danger" title="Excluir" onclick="openConfirmModal('${r.chargeId}', 'charge')">🗑</button>
+            </div>
+          </td>
+        </tr>`;
+      }).join("");
+
+  return `
+    <div class="toolbar">
+      <div class="search-box">
+        <span>🔍</span>
+        <input placeholder="Buscar por cliente, serviço, telefone ou email..." value="${escapeHtml(state.chargeSearch)}" oninput="handleChargeSearch(this.value)">
+      </div>
+      <select onchange="handleChargeFilter(this.value)">
+        ${CHARGE_FILTERS.map((f) => `<option value="${f.key}" ${state.chargeFilter===f.key?"selected":""}>${f.label}</option>`).join("")}
+      </select>
+    </div>
+    <div class="panel">
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>Cliente</th><th>Tipo</th><th>Valor</th><th>Vencimento</th><th>Status</th><th style="text-align:right;">Ações</th></tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+function handleChargeSearch(v){ state.chargeSearch = v; render(); }
+function handleChargeFilter(v){ state.chargeFilter = v; render(); }
+
+/* =============================================================================
  * FINANCEIRO
  * ========================================================================= */
 function renderFinance(){
   const active = state.hostings.filter((h) => h.active !== false);
-  const receitaAnual = active.reduce((sum,h) => sum + Number(h.annualPrice||0), 0);
+  const receitaAnualHost = active.reduce((sum,h) => sum + Number(h.annualPrice||0), 0);
+  const activeCharges = state.charges.filter((c) => c.active !== false);
+  const recurringMensal = activeCharges.filter((c) => c.chargeType === "recurring").reduce((sum,c) => sum + Number(c.value||0), 0);
+  const chargeRows = flattenCharges(activeCharges);
+  const receitaAvulsosParcelas = chargeRows.filter((r) => r.type !== "recurring").reduce((sum,r) => sum + r.value, 0);
+  const receitaAnual = receitaAnualHost + recurringMensal * 12 + receitaAvulsosParcelas;
   const receitaMensal = receitaAnual / 12;
   return `
     <div class="stats-grid">
-      <div class="stat-card"><div class="stat-top"><span class="stat-label">Receita anual</span><span class="stat-icon accent">💰</span></div><div class="stat-value">${formatBRL(receitaAnual)}</div></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Receita anual total</span><span class="stat-icon accent">💰</span></div><div class="stat-value">${formatBRL(receitaAnual)}</div></div>
       <div class="stat-card"><div class="stat-top"><span class="stat-label">Receita mensal prevista</span><span class="stat-icon">📈</span></div><div class="stat-value">${formatBRL(receitaMensal)}</div><div class="stat-sub">Média (receita anual ÷ 12)</div></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Mensalidades recorrentes</span><span class="stat-icon">🔁</span></div><div class="stat-value">${formatBRL(recurringMensal)}</div><div class="stat-sub">Marketing, por mês</div></div>
       <div class="stat-card"><div class="stat-top"><span class="stat-label">Renovações ativas</span><span class="stat-icon">⟳</span></div><div class="stat-value">${active.length}</div></div>
     </div>
     <div class="panel" style="padding:20px 12px 12px;">
-      <div style="padding:0 12px 4px;"><h2 style="font-size:14.5px; font-weight:700;">Receita prevista por mês</h2><p style="font-size:12px; color:var(--text-faint); margin-top:2px;">Soma dos valores anuais por mês de vencimento</p></div>
+      <div style="padding:0 12px 4px;"><h2 style="font-size:14.5px; font-weight:700;">Receita prevista por mês</h2><p style="font-size:12px; color:var(--text-faint); margin-top:2px;">Hospedagens (por vencimento) + mensalidades recorrentes + avulsos/parcelas (por vencimento)</p></div>
       <div style="width:100%; height:280px; padding:12px;"><canvas id="financeChartCanvas"></canvas></div>
     </div>`;
 }
@@ -841,6 +1150,14 @@ function renderFinanceChart(){
   active.forEach((h) => {
     const m = new Date(h.renewalDate + "T00:00:00").getMonth();
     totals[m] += Number(h.annualPrice || 0);
+  });
+  const activeCharges = state.charges.filter((c) => c.active !== false);
+  activeCharges.filter((c) => c.chargeType === "recurring").forEach((c) => {
+    for(let m=0;m<12;m++) totals[m] += Number(c.value||0);
+  });
+  flattenCharges(activeCharges).filter((r) => r.type !== "recurring").forEach((r) => {
+    const m = new Date(r.dueDate + "T00:00:00").getMonth();
+    totals[m] += r.value;
   });
   const ctx = document.getElementById("financeChartCanvas");
   if(!ctx) return;
@@ -960,12 +1277,140 @@ function submitHostingForm(){
 }
 
 /* =============================================================================
+ * MODAL: MENSALIDADE / COBRANÇA
+ * ========================================================================= */
+function handleChargeTypeChange(){
+  const type = document.getElementById("cType").value;
+  const isInstallment = type === "installment";
+  document.getElementById("cSimpleFields").style.display = isInstallment ? "none" : "block";
+  document.getElementById("cInstallmentFields").style.display = isInstallment ? "flex" : "none";
+  document.getElementById("cValueLabel").textContent = type === "recurring" ? "Valor mensal (R$) *" : "Valor (R$) *";
+  document.getElementById("cDateLabel").textContent = type === "recurring" ? "Próximo vencimento *" : "Data de vencimento *";
+}
+
+function openChargeModal(id){
+  state.chargeEditingId = id;
+  const c = id ? state.charges.find((x) => x.id === id) : null;
+  document.getElementById("chargeModalTitle").textContent = c ? "Editar mensalidade" : "Nova mensalidade";
+  document.getElementById("cType").value = c ? c.chargeType : "recurring";
+  document.getElementById("cClient").value = c ? c.clientName : "";
+  document.getElementById("cPhone").value = c ? (c.phone||"") : "";
+  document.getElementById("cEmail").value = c ? (c.email||"") : "";
+  document.getElementById("cService").value = c ? (c.service||"") : "";
+  document.getElementById("cValue").value = c && c.chargeType !== "installment" ? c.value : "";
+  document.getElementById("cDate").value = c && c.chargeType !== "installment" ? c.dueDate : "";
+  document.getElementById("cNotes").value = c ? (c.notes||"") : "";
+  const insts = c && c.chargeType === "installment" ? c.installments||[] : [];
+  for(let i=0;i<3;i++){
+    document.getElementById(`cInst${i+1}Value`).value = insts[i] ? insts[i].value : "";
+    document.getElementById(`cInst${i+1}Date`).value = insts[i] ? insts[i].dueDate : "";
+  }
+  ["errCClient","errCService","errCValue","errCDate","errCInstall"].forEach((id2) => document.getElementById(id2).textContent = "");
+  handleChargeTypeChange();
+  document.getElementById("chargeModalOverlay").classList.add("active");
+}
+
+function closeChargeModal(){
+  document.getElementById("chargeModalOverlay").classList.remove("active");
+}
+
+function submitChargeForm(){
+  const type = document.getElementById("cType").value;
+  const clientName = document.getElementById("cClient").value.trim();
+  const phone = document.getElementById("cPhone").value.trim();
+  const email = document.getElementById("cEmail").value.trim();
+  const service = document.getElementById("cService").value.trim();
+  const notes = document.getElementById("cNotes").value.trim();
+
+  let hasError = false;
+  const setErr = (fieldId, errId, msg) => {
+    document.getElementById(errId).textContent = msg;
+    if(fieldId) document.getElementById(fieldId).classList.toggle("has-error", !!msg);
+    if(msg) hasError = true;
+  };
+  setErr("cClient","errCClient", clientName ? "" : "Informe o cliente.");
+  setErr("cService","errCService", service ? "" : "Informe o serviço.");
+
+  let payload = { clientName, phone, email, service, notes, chargeType: type };
+
+  if(type === "installment"){
+    const installments = [];
+    let instError = "";
+    for(let i=0;i<3;i++){
+      const v = Number(document.getElementById(`cInst${i+1}Value`).value);
+      const d = document.getElementById(`cInst${i+1}Date`).value;
+      if(!d || isNaN(v) || v < 0) instError = "Informe valor e data para as 3 parcelas.";
+      installments.push({ seq:i+1, value:v||0, dueDate:d, paid:false });
+    }
+    setErr(null, "errCInstall", instError);
+    if(instError) hasError = true;
+    payload.installments = installments;
+  } else {
+    const priceRaw = document.getElementById("cValue").value;
+    const date = document.getElementById("cDate").value;
+    const priceNum = Number(priceRaw);
+    setErr("cValue","errCValue", (priceRaw === "" || isNaN(priceNum) || priceNum < 0) ? "Informe um valor válido." : "");
+    setErr("cDate","errCDate", date ? "" : "Informe a data de vencimento.");
+    payload.value = priceNum;
+    payload.dueDate = date;
+    if(type === "once"){
+      const existing = state.chargeEditingId ? state.charges.find((x) => x.id === state.chargeEditingId) : null;
+      payload.paid = existing ? !!existing.paid : false;
+    }
+  }
+
+  if(hasError) return;
+
+  const action = state.chargeEditingId ? updateCharge(state.chargeEditingId, payload) : createCharge(payload);
+  action.then(() => {
+    showToast(state.chargeEditingId ? "Mensalidade atualizada." : "Mensalidade cadastrada.");
+    closeChargeModal();
+  }).catch((err) => {
+    console.error(err);
+    showToast("Erro ao salvar no Firestore.", "error");
+  });
+}
+
+function handleRenewCharge(id){
+  const c = state.charges.find((x) => x.id === id);
+  if(!c) return;
+  const newDate = addOneMonth(c.dueDate);
+  updateCharge(id, { dueDate: newDate }).then(() => {
+    showToast(`${c.clientName} renovado para ${formatDateBR(newDate)}.`);
+  }).catch((err) => {
+    console.error(err);
+    showToast("Erro ao renovar no Firestore.", "error");
+  });
+}
+
+function handleMarkPaid(id, seq){
+  const c = state.charges.find((x) => x.id === id);
+  if(!c) return;
+  if(seq === null || seq === undefined){
+    updateCharge(id, { paid: true }).then(() => showToast("Marcado como pago."))
+      .catch((err) => { console.error(err); showToast("Erro ao salvar no Firestore.", "error"); });
+  } else {
+    const installments = (c.installments||[]).map((inst) => inst.seq === seq ? { ...inst, paid:true } : inst);
+    updateCharge(id, { installments }).then(() => showToast("Parcela marcada como paga."))
+      .catch((err) => { console.error(err); showToast("Erro ao salvar no Firestore.", "error"); });
+  }
+}
+
+/* =============================================================================
  * MODAL: CONFIRMAR EXCLUSÃO
  * ========================================================================= */
-function openConfirmModal(id){
+function openConfirmModal(id, type){
   state.deleteId = id;
-  const h = state.hostings.find((x) => x.id === id);
-  document.getElementById("confirmText").textContent = h ? `Isso removerá "${h.domain}" permanentemente da lista.` : "";
+  state.deleteType = type || "hosting";
+  let label = "";
+  if(state.deleteType === "charge"){
+    const c = state.charges.find((x) => x.id === id);
+    label = c ? `Isso removerá "${c.clientName}" (${CHARGE_TYPE_LABEL[c.chargeType]}) permanentemente da lista.` : "";
+  } else {
+    const h = state.hostings.find((x) => x.id === id);
+    label = h ? `Isso removerá "${h.domain}" permanentemente da lista.` : "";
+  }
+  document.getElementById("confirmText").textContent = label;
   document.getElementById("confirmModalOverlay").classList.add("active");
 }
 
@@ -975,8 +1420,9 @@ function closeConfirmModal(){
 
 function confirmDelete(){
   if(!state.deleteId) return;
-  deleteHosting(state.deleteId).then(() => {
-    showToast("Hospedagem excluída.");
+  const action = state.deleteType === "charge" ? deleteCharge(state.deleteId) : deleteHosting(state.deleteId);
+  action.then(() => {
+    showToast(state.deleteType === "charge" ? "Mensalidade excluída." : "Hospedagem excluída.");
     closeConfirmModal();
   }).catch((err) => {
     console.error(err);
