@@ -438,7 +438,7 @@
         <select id="cType" onchange="handleChargeTypeChange()">
           <option value="recurring">Mensalidade recorrente (marketing)</option>
           <option value="once">Vencimento avulso (data única)</option>
-          <option value="installment">Serviço parcelado (3x, datas específicas)</option>
+          <option value="installment">Serviço parcelado (N parcelas, datas específicas)</option>
         </select>
       </div>
       <div class="row-2">
@@ -478,18 +478,11 @@
       </div>
 
       <div id="cInstallmentFields" class="install-grid" style="display:none;">
-        <div class="row-2">
-          <div class="field"><label>Parcela 1 — valor (R$) *</label><input id="cInst1Value" type="number" min="0" step="0.01" placeholder="0,00"></div>
-          <div class="field"><label>Parcela 1 — vencimento *</label><input id="cInst1Date" type="date"></div>
+        <div class="field">
+          <label>Número de parcelas *</label>
+          <input id="cInstCount" type="number" min="1" max="24" step="1" value="3" oninput="handleInstCountChange()">
         </div>
-        <div class="row-2">
-          <div class="field"><label>Parcela 2 — valor (R$) *</label><input id="cInst2Value" type="number" min="0" step="0.01" placeholder="0,00"></div>
-          <div class="field"><label>Parcela 2 — vencimento *</label><input id="cInst2Date" type="date"></div>
-        </div>
-        <div class="row-2">
-          <div class="field"><label>Parcela 3 — valor (R$) *</label><input id="cInst3Value" type="number" min="0" step="0.01" placeholder="0,00"></div>
-          <div class="field"><label>Parcela 3 — vencimento *</label><input id="cInst3Date" type="date"></div>
-        </div>
+        <div id="cInstRows" style="display:flex; flex-direction:column; gap:12px;"></div>
         <div class="error" id="errCInstall"></div>
       </div>
 
@@ -610,11 +603,12 @@ function flattenCharges(list){
   const rows = [];
   (list||[]).forEach((c) => {
     if(c.chargeType === "installment"){
+      const total = (c.installments||[]).length;
       (c.installments||[]).forEach((inst) => {
         rows.push({
           chargeId:c.id, seq:inst.seq, client:c.clientName, phone:c.phone, email:c.email,
           service:c.service, value:Number(inst.value||0), dueDate:inst.dueDate, paid:!!inst.paid,
-          type:"installment", label:`Parcela ${inst.seq}/3`, notes:c.notes,
+          type:"installment", label:`Parcela ${inst.seq}/${total}`, notes:c.notes,
         });
       });
     } else {
@@ -1286,6 +1280,39 @@ function handleChargeTypeChange(){
   document.getElementById("cInstallmentFields").style.display = isInstallment ? "flex" : "none";
   document.getElementById("cValueLabel").textContent = type === "recurring" ? "Valor mensal (R$) *" : "Valor (R$) *";
   document.getElementById("cDateLabel").textContent = type === "recurring" ? "Próximo vencimento *" : "Data de vencimento *";
+  if(isInstallment) renderInstallmentRows();
+}
+
+function handleInstCountChange(){
+  renderInstallmentRows();
+}
+
+function renderInstallmentRows(existingInstallments){
+  const countInput = document.getElementById("cInstCount");
+  let count = parseInt(countInput.value, 10);
+  if(isNaN(count) || count < 1) count = 1;
+  if(count > 24) count = 24;
+  countInput.value = count;
+  const container = document.getElementById("cInstRows");
+  const prevValues = [];
+  container.querySelectorAll("[data-inst-row]").forEach((row, idx) => {
+    prevValues[idx] = {
+      value: row.querySelector(".inst-value").value,
+      date: row.querySelector(".inst-date").value,
+    };
+  });
+  const source = existingInstallments || prevValues;
+  container.innerHTML = "";
+  for(let i=0;i<count;i++){
+    const src = source[i] || {};
+    const row = document.createElement("div");
+    row.className = "row-2";
+    row.setAttribute("data-inst-row", "");
+    row.innerHTML = `
+      <div class="field"><label>Parcela ${i+1}/${count} — valor (R$) *</label><input class="inst-value" type="number" min="0" step="0.01" placeholder="0,00" value="${src.value != null ? src.value : ""}"></div>
+      <div class="field"><label>Parcela ${i+1}/${count} — vencimento *</label><input class="inst-date" type="date" value="${src.dueDate || src.date || ""}"></div>`;
+    container.appendChild(row);
+  }
 }
 
 function openChargeModal(id){
@@ -1300,13 +1327,11 @@ function openChargeModal(id){
   document.getElementById("cValue").value = c && c.chargeType !== "installment" ? c.value : "";
   document.getElementById("cDate").value = c && c.chargeType !== "installment" ? c.dueDate : "";
   document.getElementById("cNotes").value = c ? (c.notes||"") : "";
-  const insts = c && c.chargeType === "installment" ? c.installments||[] : [];
-  for(let i=0;i<3;i++){
-    document.getElementById(`cInst${i+1}Value`).value = insts[i] ? insts[i].value : "";
-    document.getElementById(`cInst${i+1}Date`).value = insts[i] ? insts[i].dueDate : "";
-  }
+  const insts = c && c.chargeType === "installment" ? (c.installments||[]) : [];
+  document.getElementById("cInstCount").value = insts.length || 3;
   ["errCClient","errCService","errCValue","errCDate","errCInstall"].forEach((id2) => document.getElementById(id2).textContent = "");
   handleChargeTypeChange();
+  if(insts.length) renderInstallmentRows(insts);
   document.getElementById("chargeModalOverlay").classList.add("active");
 }
 
@@ -1334,14 +1359,16 @@ function submitChargeForm(){
   let payload = { clientName, phone, email, service, notes, chargeType: type };
 
   if(type === "installment"){
+    const rows = document.querySelectorAll("#cInstRows [data-inst-row]");
     const installments = [];
     let instError = "";
-    for(let i=0;i<3;i++){
-      const v = Number(document.getElementById(`cInst${i+1}Value`).value);
-      const d = document.getElementById(`cInst${i+1}Date`).value;
-      if(!d || isNaN(v) || v < 0) instError = "Informe valor e data para as 3 parcelas.";
-      installments.push({ seq:i+1, value:v||0, dueDate:d, paid:false });
-    }
+    if(rows.length === 0) instError = "Informe ao menos 1 parcela.";
+    rows.forEach((row, idx) => {
+      const v = Number(row.querySelector(".inst-value").value);
+      const d = row.querySelector(".inst-date").value;
+      if(!d || isNaN(v) || v < 0) instError = "Informe valor e data para todas as parcelas.";
+      installments.push({ seq:idx+1, value:v||0, dueDate:d, paid:false });
+    });
     setErr(null, "errCInstall", instError);
     if(instError) hasError = true;
     payload.installments = installments;
